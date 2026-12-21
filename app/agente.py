@@ -91,9 +91,8 @@ def extrair_deterministico(texto: str) -> dict[str, Any]:
 
 
 async def extrair(texto: str) -> dict[str, Any]:
-    base = extrair_deterministico(texto)
     if not os.getenv("GOOGLE_API_KEY") or _RUNNER is None:
-        return base
+        return extrair_deterministico(texto)
     try:
         from google.genai import types
         session = await _RUNNER.session_service.create_session(app_name="esteira_acessos", user_id="rh")
@@ -109,10 +108,12 @@ async def extrair(texto: str) -> dict[str, Any]:
             if not raw:
                 continue
             data = json.loads(raw[raw.find("{"):raw.rfind("}")+1])
-            # A chamada ADK comprova a etapa de agente, mas não pode preencher
-            # lacunas com inferência: ausência deve sempre gerar pergunta ao RH.
-            Extracao.model_validate(data)
-            break
+            # A saída do output_schema é a fonte do pedido estruturado. Os
+            # defaults do schema preservam campos ausentes para que a API
+            # pergunte ao RH, em vez de completar por regex ou inferência.
+            return Extracao.model_validate(data).model_dump()
     except Exception:
-        pass
-    return base
+        # O fallback só é usado quando o agente não consegue produzir uma
+        # saída válida; uma saída válida do ADK nunca é descartada.
+        return extrair_deterministico(texto)
+    return extrair_deterministico(texto)
